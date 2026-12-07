@@ -1027,6 +1027,8 @@ Os comandos de execução e de seleção de características continuam os mesmos
 
 O rodízio exploratório avaliou 50 combinações distintas das 13 características disponíveis. Incluiu a configuração padrão, o conjunto completo, um teste individual por característica, 13 combinações que omitem uma característica por vez e 22 subconjuntos sorteados com semente 42. Cada combinação usou as mesmas divisões de treino e teste nos cinco folds da validação cruzada (CV) e nas seis rodadas do LODO.
 
+Esse rodízio utilizou a regressão logística anterior, com limite de 100 iterações, características em suas escalas originais e pesos iguais para os exemplos. A configuração de treinamento descrita abaixo foi avaliada posteriormente com as features padrão e as da T34. A planilha dos 50 testes corresponde à configuração anterior.
+
 Como os mesmos folds foram usados para comparar as combinações, uma estimativa de desempenho após a seleção de características requer uma avaliação independente.
 
 ### Planilha do rodízio
@@ -1053,8 +1055,35 @@ A planilha local `Resultados_50_combinacoes.xlsx` reúne os 50 testes e as 550 a
 
 Em um fold com as duas classes, sensibilidade de 0%, especificidade de 100% e F1-score de 0 indicam que o modelo classificou todas as imagens como sem glaucoma. Quando essa classe é majoritária, esse comportamento ainda pode gerar uma acurácia alta. Por isso, a acurácia deve ser lida junto com as métricas por classe.
 
-### Limite de iterações da regressão logística
+## Atualização do treinamento — padronização e pesos balanceados
 
-O uso conjunto de características em escalas diferentes pode dificultar o ajuste da regressão logística. O modelo permanece configurado como `LogisticRegression()`, com limite padrão de 100 iterações. Quando o algoritmo atinge esse limite antes de satisfazer o critério de convergência, emite um aviso de que o ajuste pode estar incompleto.
+A função `train_model`, em `LogisticRegression/Analysis_cup_disc.py`, passou a utilizar uma `Pipeline` com `StandardScaler` e `LogisticRegression(max_iter=1000, class_weight='balanced')`. O objetivo é facilitar o ajuste das características em escalas diferentes e aumentar a influência da classe menos frequente durante o treinamento.
 
-As iterações são etapas de ajuste dos coeficientes dentro de cada treinamento, não imagens ou folds. Aumentar `max_iter` e avaliar padronização com uma `Pipeline` são possibilidades futuras; essas mudanças não foram implementadas. Se houver padronização, ela deve ser ajustada somente no treino de cada fold para evitar vazamento de informação.
+```python
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+
+def train_model(df_train, features, target):
+    X_train = df_train[features]
+    y_train = df_train[target]
+
+    model = Pipeline([
+        ('scaler', StandardScaler()),
+        ('classifier', LogisticRegression(max_iter=1000, class_weight='balanced')),
+    ])
+    model.fit(X_train, y_train)
+    return model
+```
+
+### Padronização dentro de cada fold
+
+O `StandardScaler` calcula a média e o desvio padrão de cada característica no conjunto de treino. Esses valores são usados para transformar o treino e, posteriormente, as imagens de avaliação. A `Pipeline` executa essa transformação antes da regressão logística. Cada fold ajusta seu próprio padronizador usando exclusivamente os dados de treino, evitando que a preparação incorpore informações do teste.
+
+### Limite de 1.000 iterações
+
+O parâmetro `max_iter=1000` permite até mil passos de ajuste dos coeficientes em cada treinamento. O algoritmo encerra antes quando satisfaz o critério de convergência. O aumento do limite dá mais oportunidade para completar o ajuste, especialmente em configurações que anteriormente atingiam as 100 iterações. Quando o limite ainda é alcançado sem convergência, o aviso indica que o ajuste pode estar incompleto.
+
+### Pesos balanceados das classes
+
+O parâmetro `class_weight='balanced'` calcula pesos inversamente proporcionais à frequência de cada classe no treino daquele fold. Assim, erros nos exemplos da classe menos frequente recebem maior peso no ajuste. Essa configuração pode aumentar a sensibilidade e também produzir mais falsos positivos. O efeito deve ser avaliado junto com a especificidade e o F1-score.

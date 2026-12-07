@@ -9,6 +9,8 @@ from PIL import Image
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from config.Settings import (
     VALID_GLAUCOMA_LABELS,
@@ -157,7 +159,10 @@ def train_model(df_train, features, target):
     X_train = df_train[features]
     y_train = df_train[target]
 
-    model = LogisticRegression()
+    model = Pipeline([
+        ('scaler', StandardScaler()),
+        ('classifier', LogisticRegression(max_iter=1000, class_weight='balanced')),
+    ])
     model.fit(X_train, y_train)
     return model
 
